@@ -70,6 +70,7 @@ passport.use('discord', new OAuth2Strategy({
     clientSecret: process.env.DISCORD_CLIENT_SECRET,
     callbackURL: process.env.DISCORD_CALLBACK_URL,
     scope: ['identify', 'email'],
+    scopeSeparator: ' ',
     passReqToCallback: true
 }, async (req, accessToken, refreshToken, profile, done) => {
     try {
@@ -110,6 +111,66 @@ passport.use('discord', new OAuth2Strategy({
         done(null, user);
     } catch (error) {
         done(error, null);
+    }
+}));
+
+// Configuration de la stratégie GitHub
+const GitHubStrategy = require('passport-github2').Strategy;
+
+passport.use(new GitHubStrategy({
+    clientID: process.env.GITHUB_CLIENT_ID,
+    clientSecret: process.env.GITHUB_CLIENT_SECRET,
+    callbackURL: process.env.GITHUB_CALLBACK_URL,
+    passReqToCallback: true
+}, async (req, accessToken, refreshToken, profile, done) => {
+    try {
+        const db = req.app.locals.db;
+        const { findUserByGitHubId, createUserFromGitHub } = require('../models/User');
+
+        let user = await findUserByGitHubId(db, profile.id);
+
+        if (!user) {
+            let email = null;
+
+            // Tentative de récupération de l'email depuis le profil
+            if (profile.emails && profile.emails.length > 0) {
+                email = profile.emails[0].value;
+            }
+
+            // Si pas d'email (cas fréquent si email privé sur GitHub), on le cherche via l'API
+            if (!email) {
+                try {
+                    const emailsResponse = await fetch('https://api.github.com/user/emails', {
+                        headers: {
+                            'Authorization': `Bearer ${accessToken}`,
+                            'User-Agent': 'oauth-jwt-demo'
+                        }
+                    });
+
+                    if (emailsResponse.ok) {
+                        const emails = await emailsResponse.json();
+                        // On cherche l'email primaire et vérifié
+                        const primaryEmail = emails.find(e => e.primary && e.verified) || emails[0];
+                        if (primaryEmail) {
+                            email = primaryEmail.email;
+                        }
+                    }
+                } catch (err) {
+                    console.error('Erreur récupération email GitHub:', err);
+                }
+            }
+
+            user = await createUserFromGitHub(db, {
+                githubId: profile.id,
+                email: email,
+                name: profile.displayName || profile.username,
+                avatar: profile.photos && profile.photos.length > 0 ? profile.photos[0].value : null,
+                githubData: profile._json
+            });
+        }
+        return done(null, user);
+    } catch (error) {
+        return done(error, null);
     }
 }));
 
