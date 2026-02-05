@@ -60,6 +60,59 @@ passport.use(
     )
 );
 
+// Configuration de la stratégie Discord
+const OAuth2Strategy = require('passport-oauth2');
+
+passport.use('discord', new OAuth2Strategy({
+    authorizationURL: 'https://discord.com/api/oauth2/authorize',
+    tokenURL: 'https://discord.com/api/oauth2/token',
+    clientID: process.env.DISCORD_CLIENT_ID,
+    clientSecret: process.env.DISCORD_CLIENT_SECRET,
+    callbackURL: process.env.DISCORD_CALLBACK_URL,
+    scope: ['identify', 'email'],
+    passReqToCallback: true
+}, async (req, accessToken, refreshToken, profile, done) => {
+    try {
+        // En OAuth2 générique, le profil n'est pas récupéré automatiquement
+        // Il faut aller le chercher manuellement avec l'accessToken
+        const userResponse = await fetch('https://discord.com/api/users/@me', {
+            headers: {
+                Authorization: `Bearer ${accessToken}`
+            }
+        });
+        const userProfile = await userResponse.json();
+
+        // Normaliser le profil pour qu'il ressemble à ce qu'on attend
+        // Discord retourne id, username, discriminator, avatar, email (si scope email)
+        const profileData = {
+            id: userProfile.id,
+            username: userProfile.username,
+            email: userProfile.email,
+            avatar: userProfile.avatar,
+            discriminator: userProfile.discriminator
+        };
+
+        const db = req.app.locals.db;
+        const { findUserByDiscordId, createUserFromDiscord } = require('../models/User');
+
+        let user = await findUserByDiscordId(db, profileData.id);
+
+        if (!user) {
+            user = await createUserFromDiscord(db, {
+                discordId: profileData.id,
+                email: profileData.email,
+                name: profileData.username, // Ou `${profileData.username}#${profileData.discriminator}`
+                avatar: profileData.avatar, // https://cdn.discordapp.com/avatars/{user_id}/{user_avatar}.png
+                discordData: profileData
+            });
+        }
+
+        done(null, user);
+    } catch (error) {
+        done(error, null);
+    }
+}));
+
 // ⚠️ PAS de serializeUser/deserializeUser car on utilise JWT (stateless)
 // Ces fonctions sont uniquement pour les sessions
 

@@ -75,11 +75,45 @@ async function createUserFromGoogle(db, { googleId, email, name, picture }) {
   };
 }
 
+// ============================================
+// Fonctions Helper pour Discord OAuth
+// ============================================
+
+// Trouver un utilisateur par son Discord ID
+async function findUserByDiscordId(db, discordId) {
+  return await db.collection('users').findOne({ discordId });
+}
+
+// Créer un utilisateur depuis Discord OAuth
+async function createUserFromDiscord(db, { discordId, email, name, avatar, discordData }) {
+  const result = await db.collection('users').insertOne({
+    discordId,
+    email: email ? email.toLowerCase() : null,
+    name,
+    avatar, // On stocke juste le hash, l'URL complète se construit coté front si besoin
+    discordData, // On garde les données brutes au cas où
+    provider: 'discord',
+    createdAt: new Date()
+  });
+
+  return {
+    _id: result.insertedId,
+    discordId,
+    email: email ? email.toLowerCase() : null,
+    name,
+    avatar,
+    provider: 'discord',
+    createdAt: new Date()
+  };
+}
+
 module.exports = {
   findUserByEmail,
   findUserById,
   createUser,
   comparePassword,
   findUserByGoogleId,
-  createUserFromGoogle
+  createUserFromGoogle,
+  findUserByDiscordId,
+  createUserFromDiscord
 };

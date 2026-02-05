@@ -206,4 +206,20 @@ router.get('/google/callback', passport.authenticate('google', {
   }
 });
 
+// GET /api/auth/discord - Initier l'authentification Discord
+router.get('/discord', passport.authenticate('discord'));
+
+// GET /api/auth/discord/callback - Callback Discord
+router.get('/discord/callback', passport.authenticate('discord', {
+  session: false,
+  failureRedirect: `${process.env.FRONTEND_URL}/login?error=discord_auth_failed`
+}), (req, res) => {
+  try {
+    const token = generateToken(req.user._id);
+    res.redirect(`${process.env.FRONTEND_URL}/auth/callback?token=${token}`);
+  } catch (error) {
+    res.redirect(`${process.env.FRONTEND_URL}/login?error=token_generation_failed`);
+  }
+});
+
 module.exports = router;
